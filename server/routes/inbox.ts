@@ -180,8 +180,10 @@ export async function search(person: string | null, q: string): Promise<{ q: str
   q = q.trim().slice(0, 500);
   const d = readInbox(person);
   if (!q) return { q, local: [], remote: [], errors: [] };
-  const local = searchThreads(d.threads, parseSearch(q), Date.now()).slice(0, 200).map((t) => t.id);
-  const byExt = new Map(d.threads.map((t) => [`${t.source}|${t.ext}`, t.id]));
+  const parsed = parseSearch(q);
+  const now = Date.now();
+  const local = searchThreads(d.threads, parsed, now).slice(0, 200).map((t) => t.id);
+  const byExt = new Map(d.threads.map((t) => [`${t.source}|${t.ext}`, t]));
   const errors: { source: string; error: string }[] = [];
   const remote = (
     await Promise.all(
@@ -195,9 +197,10 @@ export async function search(person: string | null, q: string): Promise<{ q: str
             errors.push({ source: s.id, error: r.error ?? 'failed' });
             return [];
           }
-          return (r.hits ?? []).map((h): RemoteHit => {
+          return (r.hits ?? []).flatMap((h): RemoteHit[] => {
             const known = byExt.get(`${s.id}|${h.ext}`);
-            return { ...h, source: s.id, ...(known ? { known } : {}) };
+            if (parsed.in === 'snoozed' && (!known?.snoozeUntil || known.snoozeUntil <= now)) return [];
+            return [{ ...h, source: s.id, ...(known ? { known: known.id } : {}) }];
           });
         }),
     )
